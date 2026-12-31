@@ -28,6 +28,14 @@ const graphemeSegmenter = new Intl.Segmenter(undefined, {
 
 type OnHaltCallback = (_: ExecutionOutputCapture) => void
 
+const MAX_GRAPHEME_LENGTH = 32;
+
+function clampGrapheme(segment: string): string {
+  if (segment.length <= MAX_GRAPHEME_LENGTH) return segment;
+  const end = /[\uD800-\uDBFF]/.test(segment[MAX_GRAPHEME_LENGTH - 1]!) ? MAX_GRAPHEME_LENGTH - 1 : MAX_GRAPHEME_LENGTH;
+  return segment.slice(0, end);
+}
+
 function exceedOutput(target: ExecutionOutputCapture, onHalt: OnHaltCallback) {
   target.exceeded = true;
   target.stopped = true;
@@ -39,6 +47,7 @@ function exceedOutput(target: ExecutionOutputCapture, onHalt: OnHaltCallback) {
 
 function commitGrapheme(target: ExecutionOutputCapture, segment: string, onHalt: OnHaltCallback) {
   const limit = target.limit!;
+  segment = clampGrapheme(segment);
 
   if (target.onLimit === 'roll') {
     if (limit === 0) {
@@ -67,7 +76,7 @@ function commitGrapheme(target: ExecutionOutputCapture, segment: string, onHalt:
 
 function captureLimitedText(target: ExecutionOutputCapture, text: string, final: boolean, onHalt: OnHaltCallback) {
   const combined = target.pending + text;
-  if (combined.length === 0) return;
+  if (combined.length === 0 && !final) return;
 
   let previous: string | undefined;
 
@@ -100,6 +109,13 @@ function captureLimitedText(target: ExecutionOutputCapture, text: string, final:
   target.pending = previous ?? '';
   if (!target.pending) return;
 
+  // 過長的未完成 grapheme 直接提交，讓 pending 保持有界
+  if (target.pending.length > MAX_GRAPHEME_LENGTH) {
+    commitGrapheme(target, target.pending, onHalt);
+    target.pending = '';
+    return;
+  }
+
   if (target.onLimit === 'roll') {
     if (target.limit === 0 || target.segments.length >= target.limit!) {
       target.exceeded = true;
@@ -110,8 +126,8 @@ function captureLimitedText(target: ExecutionOutputCapture, text: string, final:
 }
 
 export function captureOutput(target: ExecutionOutputCapture, chunk: Buffer | null, onHalt: OnHaltCallback) {
-  const text = chunk === null ? target.decoder.end() : target.decoder.write(chunk);
   if (target.stopped) return;
+  const text = chunk === null ? target.decoder.end() : target.decoder.write(chunk);
 
   if (target.limit === undefined) {
     target.output += text;
