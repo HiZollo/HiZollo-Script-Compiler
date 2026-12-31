@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createServer } from 'node:net';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
 
 import { ExecutionWorker, ExecutionError, ExecutionTimeoutError, ExecutionOutputExceededLimitError, ExecutionErrorCode } from '../helpers.js';
 
@@ -47,6 +51,100 @@ test('executionWorker rejects when execution exceeds the limit', async () => {
     () => new ExecutionWorker(`while (true) {}`).execute({ maxExecutionTime: 50 }),
     error => error instanceof ExecutionTimeoutError && error.code === ExecutionErrorCode.EXCEED_RUNTIME_LIMIT && error.maxExecutionTime === 50
   );
+});
+
+// --------------------------------------------------
+// Sandbox
+// --------------------------------------------------
+
+test('executionWorker: host environment variables are not inherited', async () => {
+  process.env.HZS_TEST_SECRET = 'secret';
+  try {
+    const result = await execute(`process.stdout.write(String(process.env.HZS_TEST_SECRET));`);
+    assert.equal(result.stdout, 'undefined');
+  } finally {
+    delete process.env.HZS_TEST_SECRET;
+  }
+});
+
+test('executionWorker: env option is injected', async () => {
+  const result = await execute(`process.stdout.write(process.env.FOO);`, { env: { FOO: 'bar' } });
+  assert.equal(result.stdout, 'bar');
+});
+
+test('executionWorker: filesystem, network and child processes are denied', async () => {
+  const result = await execute(`
+    const codes = [];
+    const tryCode = fn => { try { fn(); codes.push('ok'); } catch (e) { codes.push(e.code); } };
+    tryCode(() => process.getBuiltinModule('fs').readFileSync(${JSON.stringify(import.meta.filename)}));
+    tryCode(() => process.getBuiltinModule('fs').writeFileSync('hzs-test.txt', 'x'));
+    tryCode(() => process.getBuiltinModule('child_process').spawnSync(process.execPath));
+    process.getBuiltinModule('net').connect(80, '127.0.0.1')
+      .on('connect', () => process.stdout.write('connected'))
+      .on('error', e => process.stdout.write(codes.join(',') + ',' + e.code + ',' + typeof require));
+  `);
+  assert.equal(result.stdout, 'ERR_ACCESS_DENIED,ERR_ACCESS_DENIED,ERR_ACCESS_DENIED,ERR_ACCESS_DENIED,undefined');
+});
+
+test('executionWorker: net permission allows connections', async () => {
+  const server = createServer(socket => socket.end());
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const result = await execute(`
+      process.getBuiltinModule('net').connect(${server.address().port}, '127.0.0.1')
+        .on('connect', function () { process.stdout.write('connected'); this.destroy(); })
+        .on('error', e => process.stdout.write(e.code));
+    `, { permissions: { net: true } });
+    assert.equal(result.stdout, 'connected');
+  } finally {
+    server.close();
+  }
+});
+
+test('executionWorker: fs permissions only cover the granted paths', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'hzs-'));
+  try {
+    const result = await execute(`
+      const fs = process.getBuiltinModule('fs');
+      const codes = [];
+      const tryCode = fn => { try { fn(); codes.push('ok'); } catch (e) { codes.push(e.code); } };
+      tryCode(() => fs.readFileSync(${JSON.stringify(import.meta.filename)}));
+      tryCode(() => fs.writeFileSync(${JSON.stringify(join(directory, 'out.txt'))}, 'x'));
+      tryCode(() => fs.readFileSync(${JSON.stringify(join(import.meta.dirname, '..', 'helpers.js'))}));
+      process.stdout.write(codes.join(','));
+    `, {
+      permissions: {
+        fsRead: [relative(process.cwd(), import.meta.filename)],
+        fsWrite: [directory]
+      }
+    });
+    assert.equal(result.stdout, 'ok,ok,ERR_ACCESS_DENIED');
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('executionWorker: APIs that reach other processes are removed', async () => {
+  const result = await execute(`
+    const os = process.getBuiltinModule('os');
+    process.stdout.write([process.kill, process._kill, process._debugProcess, process._debugEnd, os.setPriority].map(v => typeof v).join(','));
+  `);
+  assert.equal(result.stdout, 'undefined,undefined,undefined,undefined,undefined');
+});
+
+test('executionWorker: exceeding the heap limit rejects with EXCEED_MEMORY_LIMIT', async () => {
+  await assert.rejects(
+    () => execute(`const a = []; while (true) a.push({ x: a.length });`, {
+      maxExecutionTime: 10000,
+      resourceLimits: { maxOldGenerationSizeMb: 16 }
+    }),
+    error => error instanceof ExecutionError && error.code === ExecutionErrorCode.EXCEED_MEMORY_LIMIT
+  );
+});
+
+test('executionWorker: process.exit code is returned', async () => {
+  const result = await execute(`process.exit(3);`);
+  assert.equal(result.exitCode, 3);
 });
 
 // --------------------------------------------------
@@ -277,6 +375,33 @@ test('executionWorker: ZWJ emoji split across chunks remain one grapheme', async
 
   assert.equal(result.stdout, '👨‍👩‍👧‍👦');
   assert.equal(result.outputLimitExceeded.stdout, true);
+});
+
+test('executionWorker: an overlong grapheme is clamped', async () => {
+  const result = await execute(`process.stdout.write("a" + "\\u0301".repeat(100) + "b");`, { stdout: 5 });
+
+  assert.equal(result.stdout, 'a' + '\u0301'.repeat(31) + 'b');
+});
+
+test('executionWorker: output ending in a force-committed grapheme is kept', async () => {
+  const result = await execute(`process.stdout.write("a" + "\\u0301".repeat(100));`, { stdout: { maxOutputSize: 5, onLimit: 'roll' } });
+
+  assert.equal(result.stdout, 'a' + '\u0301'.repeat(31));
+});
+
+test('executionWorker: combining mark flood cannot bypass the limit or stall the host', async () => {
+  const started = Date.now();
+  const result = await execute(`
+    const marks = "\\u0301".repeat(200);
+    for (let i = 0; i < 20000; i++) process.stdout.write(marks);
+  `, {
+    maxExecutionTime: 10000,
+    stdout: { maxOutputSize: 1000, onLimit: 'roll' }
+  });
+
+  assert.ok(result.stdout.length > 0 && result.stdout.length <= 1000 * 32, `stdout length ${result.stdout.length}`);
+  assert.ok(/^\u0301+$/.test(result.stdout));
+  assert.ok(Date.now() - started < 3000, `took ${Date.now() - started}ms`);
 });
 
 // --------------------------------------------------

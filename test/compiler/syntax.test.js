@@ -190,8 +190,34 @@ test('syntax: file with comment only compiles', () => {
 test('syntax: escape character', async () => {
   const result = await compileAndRun(`
 <<< "test\\n"
-<<< "\\"\\'\\\`\\\\"
+<<< "\\"\\'\\?\\\\"
 `);
 
-  assert.equal(result.stdout, "test\n\"\'\`\\");
+  assert.equal(result.stdout, "test\n\"\'?\\");
+})
+
+test('syntax: C escape sequences', async () => {
+  const result = await compileAndRun(String.raw`
+>>> "Util"
+<<< "\a\b\f\n\r\t\v"
+<<< "\0\101\x41\xff"
+<<< "\u00e9\U0001F600\u0024"
+<<< choose("\x41")
+`);
+
+  assert.equal(result.stdout, '\x07\b\f\n\r\t\v' + '\0AA\xff' + '\u00e9\u{1F600}$' + 'A');
+})
+
+test('syntax: C++23 delimited escapes and UCNs below U+00A0', async () => {
+  const result = await compileAndRun(String.raw`
+<<< "\u0041\u{42}\x{43}D\o{105}\u{1F600}"
+`);
+
+  assert.equal(result.stdout, 'ABCDE\u{1F600}');
+})
+
+test('syntax: string literals with JS line terminators are emitted safely', async () => {
+  const result = await compileAndRun('<<< "a\u2028b\u2029c"');
+
+  assert.equal(result.stdout, 'a\u2028b\u2029c');
 })

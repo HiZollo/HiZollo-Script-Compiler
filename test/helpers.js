@@ -62,7 +62,8 @@ __hzs_export("Util", {
 
 export function createCompiler({
   includes = {},
-  disabledFunctions = []
+  disabledFunctions = [],
+  maxNestingDepth
 } = {}) {
   return new Compiler({
     includes: {
@@ -71,7 +72,8 @@ export function createCompiler({
       Util: `code:${UTIL}`,
       ...includes
     },
-    disabledFunctions
+    disabledFunctions,
+    maxNestingDepth
   });
 }
 
