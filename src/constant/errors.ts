@@ -34,7 +34,8 @@ enum Errors {
   InvalidReferenceArgument,
   InvalidFunctionParameter,
   InvalidAssignmentTarget,
-  MissingExpression
+  MissingExpression,
+  InvalidStringLiteral,
 }
 
 const errorToString: Record<Errors, string> = {
@@ -70,7 +71,8 @@ const errorToString: Record<Errors, string> = {
   [`${Errors.InvalidReferenceArgument}`]: "參考參數必須傳入已宣告的識別字",
   [`${Errors.InvalidFunctionParameter}`]: "函式參數宣告錯誤",
   [`${Errors.InvalidAssignmentTarget}`]: "無效的指定目標",
-  [`${Errors.MissingExpression}`]: "遺漏運算式"
+  [`${Errors.MissingExpression}`]: "遺漏運算式",
+  [`${Errors.InvalidStringLiteral}`]: "無效的字串字面值",
 }
 
 function getErrorReport<E extends Errors>(errorType: E, token: Token, ...args: E extends keyof CompileErrorDetailsMap ? [details: CompileErrorDetailsMap[E]] : []): CompileErrorFor<E> {

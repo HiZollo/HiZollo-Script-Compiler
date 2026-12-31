@@ -2,6 +2,7 @@ import { Errors } from '../constant/errors';
 import { booleanOperators, followTokenSet, Token, Tokens } from '../constant/token';
 import type { FunctionDeclaration } from './function';
 import type { Identifier } from './identifier';
+import { decodeStringLiteral } from './string-literal';
 
 type CustomFunctionArgument = {
   expression: ExpressionNode;
@@ -317,8 +318,11 @@ class ExpressionParser {
     const token = this.context.current();
 
     if (token?.token === Tokens.String) {
-      this.context.advance();
-      return { type: 'Atom', code: token.value, assignable: false, isReference: false, token };
+      const value = decodeStringLiteral(token.value);
+      // report 會自動前進到下一個 token
+      if (value === null) this.context.report(Errors.InvalidStringLiteral, token);
+      else this.context.advance();
+      return { type: 'Atom', code: JSON.stringify(value ?? ''), assignable: false, isReference: false, token };
     }
 
     return this.parseAssignment();
@@ -396,7 +400,7 @@ class ExpressionParser {
 
       case 'ModuleFunction': {
         const args = expression.args.map(arg => this.buildCode(arg)).join(',');
-        code = `__hzs_invoke("${expression.name.value}"${args ? `,${args}` : ''})`;
+        code = `__hzs_invoke(${JSON.stringify(expression.name.value)}${args ? `,${args}` : ''})`;
         break;
       }
 

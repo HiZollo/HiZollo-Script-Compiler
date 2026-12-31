@@ -5,6 +5,8 @@ import { Errors, getErrorReport } from '../constant/errors';
 import type { ParserResult, CompileError } from '../types/interfaces';
 import { FunctionDeclaration, FunctionTable } from './function';
 import { ExpressionParser } from './expression-parser';
+import { decodeStringLiteral } from './string-literal';
+
 
 class Parser {
   private getToken: () => Token | null = () => null;
@@ -661,7 +663,13 @@ class Parser {
   private String(): void {
     // 是字串就建碼
     if (this.nowTokenIs(Tokens.String)) {
-      this.buildCode(this.nowToken!.value);
+      const value = decodeStringLiteral(this.nowToken!.value);
+      if (value === null) {
+        this.buildCode('""');
+        this.reportError(Errors.InvalidStringLiteral, this.nowToken);
+        return;
+      }
+      this.buildCode(JSON.stringify(value));
       this.movePointerToNext();
       return;
     }
