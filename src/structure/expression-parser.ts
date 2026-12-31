@@ -22,6 +22,7 @@ export interface ExpressionParserContext {
   current(): Token | null;
   peek(): Token | null;
   advance(): void;
+  nest<T>(parse: () => T): T;
   report(error: Errors, token: Token | null): void;
   recover(nonterminal: Tokens): void;
   getIdentifier(name: string): Identifier | undefined;
@@ -39,6 +40,10 @@ class ExpressionParser {
   }
 
   private parseAssignment(): ExpressionNode {
+    return this.context.nest(() => this.parseAssignmentBody());
+  }
+
+  private parseAssignmentBody(): ExpressionNode {
     const left = this.parseLogicalOr();
 
     if (!this.nowTokenIs(Tokens.Assign)) {
@@ -103,7 +108,7 @@ class ExpressionParser {
     if (this.nowTokenIs(Tokens.Plus, Tokens.Minus)) {
       const operator = this.context.current()!;
       this.context.advance();
-      return { type: 'Unary', operator: operator.value, operand: this.parseUnary() };
+      return { type: 'Unary', operator: operator.value, operand: this.context.nest(() => this.parseUnary()) };
     }
 
     return this.parsePower();
@@ -118,7 +123,7 @@ class ExpressionParser {
 
     this.context.advance();
 
-    return { type: 'Binary', operator: Tokens.Power, left, right: this.parseUnary() };
+    return { type: 'Binary', operator: Tokens.Power, left, right: this.context.nest(() => this.parseUnary()) };
   }
 
   private parsePrimary(): ExpressionNode {

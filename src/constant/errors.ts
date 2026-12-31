@@ -36,6 +36,8 @@ enum Errors {
   InvalidAssignmentTarget,
   MissingExpression,
   InvalidStringLiteral,
+  NestingTooDeep,
+  ProgramTooComplex
 }
 
 const errorToString: Record<Errors, string> = {
@@ -73,6 +75,8 @@ const errorToString: Record<Errors, string> = {
   [`${Errors.InvalidAssignmentTarget}`]: "無效的指定目標",
   [`${Errors.MissingExpression}`]: "遺漏運算式",
   [`${Errors.InvalidStringLiteral}`]: "無效的字串字面值",
+  [`${Errors.NestingTooDeep}`]: "巢狀層數超過上限",
+  [`${Errors.ProgramTooComplex}`]: "程式結構過於複雜，超出編譯器的處理能力"
 }
 
 function getErrorReport<E extends Errors>(errorType: E, token: Token, ...args: E extends keyof CompileErrorDetailsMap ? [details: CompileErrorDetailsMap[E]] : []): CompileErrorFor<E> {

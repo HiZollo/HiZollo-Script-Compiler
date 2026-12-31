@@ -12,14 +12,14 @@ class Compiler {
   private includes: PathMapWithCore;
   private disabledFunctions
 
-  constructor({ includes = {}, disabledFunctions = [] }: CompilerOptions) {
+  constructor({ includes = {}, disabledFunctions = [], maxNestingDepth = 256 }: CompilerOptions) {
     if (!includes?.core) throw new Error('MISSING_CORE_MODULE');
     this.includes = Object.create(null);
     Object.assign(this.includes, includes);
 
     this.disabledFunctions = disabledFunctions;
     this.scanner = new Scanner();
-    this.parser = new Parser(this.disabledFunctions);
+    this.parser = new Parser(this.disabledFunctions, maxNestingDepth);
     this.moduleResolver = new ModuleResolver(this.includes);
   }
 

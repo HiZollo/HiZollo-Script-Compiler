@@ -7,6 +7,13 @@ import { FunctionDeclaration, FunctionTable } from './function';
 import { ExpressionParser } from './expression-parser';
 import { decodeStringLiteral } from './string-literal';
 
+class NestingTooDeepError extends Error {}
+
+// 偵測程式巢狀太深時 StackOverflow 的錯誤
+// 在 V8 / JSC 會拋出 RangeError，SpiderMonkey 則是 InternalError
+function isStackOverflow(error: unknown): boolean {
+  return error instanceof RangeError || (error as Error | null)?.name === 'InternalError';
+}
 
 class Parser {
   private getToken: () => Token | null = () => null;
@@ -22,17 +29,21 @@ class Parser {
   private disabledModuleFunctions: string[];
   private importedModule: Token[] = [];
   private tempCounter: bigint = 0n;
+  private nestingDepth: number = 0;
+  private maxNestingDepth: number;
 
   public nowToken: Token | null = null;
   public errors: CompileError[] = [];
   public transpiledCode: string = '';
 
-  constructor(disabledFunctions: string[]) {
+  constructor(disabledFunctions: string[], maxNestingDepth: number) {
     this.disabledModuleFunctions = disabledFunctions;
+    this.maxNestingDepth = maxNestingDepth;
     this.expressionParser = new ExpressionParser({
       current: () => this.nowToken,
       peek: () => this.tokens[this.pointer + 1] ?? null,
       advance: () => this.movePointerToNext(),
+      nest: (parse) => this.nest(parse),
       report: (error, token) => { this.reportError(error, token); },
       recover: (nonterminal) => { this.recover(nonterminal); },
       getIdentifier: (name) => this.getResolvedIdentifier(name),
@@ -55,6 +66,7 @@ class Parser {
     this.insideFunction = false;
     this.importedModule = [];
     this.tempCounter = 0n;
+    this.nestingDepth = 0;
 
     this.nowToken = null;
     this.errors = [];
@@ -166,6 +178,15 @@ class Parser {
   }
 
   // 建碼函式
+  private nest<T>(parse: () => T): T {
+    if (++this.nestingDepth > this.maxNestingDepth) throw new NestingTooDeepError();
+    try {
+      return parse();
+    } finally {
+      this.nestingDepth--;
+    }
+  }
+
   private buildCode(code: string): void {
     this.transpiledCode += code;
   }
@@ -187,9 +208,15 @@ class Parser {
     // 程式正式開始的建碼
     this.buildCode("_start();try{");
 
-    // 解析一般區
-    while (this.nowToken) {
-      this.Statement();
+    // 解析一般區；巢狀過深或堆疊用盡時，如同 clang 直接中止編譯
+    try {
+      while (this.nowToken) {
+        this.Statement();
+      }
+    } catch (error) {
+      if (error instanceof NestingTooDeepError) this.reportError(Errors.NestingTooDeep, this.nowToken);
+      else if (isStackOverflow(error)) this.reportError(Errors.ProgramTooComplex, this.nowToken);
+      else throw error;
     }
 
     // 程式結尾處的建碼
@@ -224,6 +251,10 @@ class Parser {
   }
 
   private Statement(): void {
+    this.nest(() => this.StatementBody());
+  }
+
+  private StatementBody(): void {
     if (!this.nowToken) return;
 
     // 當遇到 Import Token 時，因匯入敘述只能放在程式開頭，便報錯
