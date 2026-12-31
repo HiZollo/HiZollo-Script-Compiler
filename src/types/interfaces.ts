@@ -27,6 +27,7 @@ export interface BuildResult {
 export interface CompilerOptions {
   includes: PathMap
   disabledFunctions?: string[]
+  maxNestingDepth?: number
 }
 
 export interface PathMap {
@@ -91,11 +92,18 @@ export interface ExecuteOptions {
     maxOldGenerationSizeMb?: number
     maxYoungGenerationSizeMb?: number
     stackSizeMb?: number
-    codeRangeSizeMb?: number
   }
   stdout?: number | ExecutionOutputLimitOptions
   stderr?: number | ExecutionOutputLimitOptions
   argv?: string[]
+  env?: Record<string, string>
+  permissions?: ExecutionPermissions
+}
+
+export interface ExecutionPermissions {
+  net?: boolean
+  fsRead?: string[]
+  fsWrite?: string[]
 }
 
 export interface ExecutionResult {

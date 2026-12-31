@@ -1,5 +1,7 @@
-import { Worker } from 'node:worker_threads';
-import type { ExecuteOptions, ExecutionResult, ExecutionOutputLimitBehavior, ExecutionOutputLimitOptions } from '../types/interfaces';
+import { spawn } from 'node:child_process';
+import { parse, resolve } from 'node:path';
+import type { ExecutionPermissions, ExecuteOptions, ExecutionResult, ExecutionOutputLimitBehavior, ExecutionOutputLimitOptions } from '../types/interfaces';
+import entryCodeTemplate from 'virtual:hzscript-entry';
 import { ExecutionError, ExecutionErrorCode } from './executionError';
 import { captureOutput, createOutputCapture, ExecutionOutputExceededLimitError, type ExecutionOutputCapture } from './outputCapture';
 
@@ -7,6 +9,31 @@ class ExecutionTimeoutError extends ExecutionError {
   constructor(public readonly maxExecutionTime: number) {
     super(`Execution exceeded the maximum execution time of ${maxExecutionTime}ms`, ExecutionErrorCode.EXCEED_RUNTIME_LIMIT);
   }
+}
+
+function makeEntry(code: string): string {
+  return entryCodeTemplate.replace('__HZS_USER_CODE__', () => JSON.stringify(code));
+}
+
+const OOM_MESSAGE = 'JavaScript heap out of memory';
+
+// 子行程的 cwd 是磁碟根目錄，所以相對路徑要先以宿主的 cwd 解析；'*' 代表全部，原樣保留
+const toPermissionPath = (path: string) => path === '*' ? path : resolve(path);
+
+function toPermissionFlags({ net, fsRead = [], fsWrite = [] }: ExecutionPermissions = {}): string[] {
+  return [
+    ...(net ? ['--allow-net'] : []),
+    ...fsRead.map(path => `--allow-fs-read=${toPermissionPath(path)}`),
+    ...fsWrite.map(path => `--allow-fs-write=${toPermissionPath(path)}`)
+  ];
+}
+
+function toNodeFlags(limits: ExecuteOptions['resourceLimits'] = {}): string[] {
+  const flags: string[] = [];
+  if (limits.maxOldGenerationSizeMb) flags.push(`--max-old-space-size=${limits.maxOldGenerationSizeMb}`);
+  if (limits.maxYoungGenerationSizeMb) flags.push(`--max-semi-space-size=${Math.max(1, Math.floor(limits.maxYoungGenerationSizeMb / 3))}`);
+  if (limits.stackSizeMb) flags.push(`--stack-size=${Math.floor(limits.stackSizeMb * 1024)}`);
+  return flags;
 }
 
 class ExecutionWorker {
@@ -52,54 +79,75 @@ class ExecutionWorker {
         ...getOutputConfig(options.stderr, 'stderr')
       })
 
-      const worker = new Worker(this.code, {
-        eval: true,
-        stdout: true,
-        stderr: true,
-        resourceLimits: options.resourceLimits,
-        argv: options.argv ?? []
+      // --permission 下沒有任何 --allow-*：禁止讀寫檔案、網路、子行程、worker
+      const child = spawn(process.execPath, ['--permission', ...toPermissionFlags(options.permissions), ...toNodeFlags(options.resourceLimits), '-', ...(options.argv ?? [])], {
+        cwd: parse(process.cwd()).root,
+        env: options.env ?? {},
+        stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
+        windowsHide: true
       });
 
       let terminationRequested = false;
+      let errorMessage: string | undefined;
+      let outOfMemory = false;
+      let stderrTail = '';
 
-      function onHalt(target: ExecutionOutputCapture) {
-        if (terminationRequested) return
+      function terminate(error: ExecutionError) {
+        if (terminationRequested) return;
         terminationRequested = true;
-        reject(new ExecutionOutputExceededLimitError(target));
-        worker.terminate();
+        if (timeout) clearTimeout(timeout);
+        reject(error);
+        child.kill('SIGKILL');
       }
 
-      worker.stdout.on('data', chunk => {
-        captureOutput(stdout, chunk, onHalt)
+      function onHalt(target: ExecutionOutputCapture) {
+        terminate(new ExecutionOutputExceededLimitError(target));
+      }
+
+      child.stdin!.on('error', () => {}); // 子行程提早結束時的 EPIPE
+      child.stdin!.end(makeEntry(this.code));
+
+      child.stdout!.on('data', chunk => {
+        if (!terminationRequested) captureOutput(stdout, chunk, onHalt);
       })
 
-      worker.stderr.on('data', chunk => {
-        captureOutput(stderr, chunk, onHalt)
+      child.stderr!.on('data', (chunk: Buffer) => {
+        if (terminationRequested) return;
+        // 保留尾端，讓跨 chunk 的訊息也找得到
+        const text = stderrTail + chunk.toString('latin1');
+        if (text.includes(OOM_MESSAGE)) outOfMemory = true;
+        stderrTail = text.slice(-OOM_MESSAGE.length);
+        captureOutput(stderr, chunk, onHalt);
       })
+
+      child.once('message', (message: any) => {
+        errorMessage = String(message?.error);
+      });
 
       if (options.maxExecutionTime > 0) {
         var timeout: ReturnType<typeof setTimeout> | null = setTimeout(() => {
-          terminationRequested = true;
-          reject(new ExecutionTimeoutError(options.maxExecutionTime));
-          worker.terminate();
+          terminate(new ExecutionTimeoutError(options.maxExecutionTime));
         }, options.maxExecutionTime);
       }
 
-      worker.once('error', (err: Error) => {
-        if (timeout) {
-          clearTimeout(timeout);
-          timeout = null;
-        }
-
-        const code = (err as NodeJS.ErrnoException).code === 'ERR_WORKER_OUT_OF_MEMORY'
-          ? ExecutionErrorCode.EXCEED_MEMORY_LIMIT
-          : ExecutionErrorCode.WORKER_ERROR;
-
-        reject(new ExecutionError(err.message, code))
+      child.once('error', (err: Error) => {
+        terminate(new ExecutionError(err.message, ExecutionErrorCode.WORKER_ERROR));
       });
 
-      worker.once('exit', (exitCode: number) => {
+      child.once('close', (exitCode: number | null, signal: NodeJS.Signals | null) => {
+        if (terminationRequested) return;
         if (timeout) clearTimeout(timeout);
+
+        if (outOfMemory) {
+          return reject(new ExecutionError('Execution exceeded the memory limit', ExecutionErrorCode.EXCEED_MEMORY_LIMIT));
+        }
+        if (errorMessage !== undefined) {
+          return reject(new ExecutionError(errorMessage, ExecutionErrorCode.WORKER_ERROR));
+        }
+        if (exitCode === null) {
+          return reject(new ExecutionError(`Execution terminated by ${signal}`, ExecutionErrorCode.WORKER_ERROR));
+        }
+
         captureOutput(stdout, null, onHalt);
         captureOutput(stderr, null, onHalt);
         resolve({

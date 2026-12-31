@@ -4,23 +4,24 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { minify } from 'uglify-js';
 
-const VIRTUAL_ID = 'virtual:hzscript-bootstrap';
-const RESOLVED_ID = '\0' + VIRTUAL_ID;
+const runtimeFiles: Record<string, string> = {
+  '\0virtual:hzscript-bootstrap': fileURLToPath(new URL('./src/runtime/bootstrap.js', import.meta.url)),
+  '\0virtual:hzscript-entry': fileURLToPath(new URL('./src/runtime/entry.js', import.meta.url))
+};
 
-const bootstrapPath = fileURLToPath(new URL('./src/runtime/bootstrap.js', import.meta.url));
-
-const bootstrapPlugin: TsdownPlugin = {
-  name: 'hzscript-bootstrap',
+const runtimePlugin: TsdownPlugin = {
+  name: 'hzscript-runtime',
   resolveId(id) {
-    return id === VIRTUAL_ID ? RESOLVED_ID : null;
+    return '\0' + id in runtimeFiles ? '\0' + id : null;
   },
   load(id) {
-    if (id !== RESOLVED_ID) return null;
-    this.addWatchFile(bootstrapPath);
+    const path = runtimeFiles[id];
+    if (!path) return null;
+    this.addWatchFile(path);
 
-    const result = minify(readFileSync(bootstrapPath, 'utf8'));
+    const result = minify(readFileSync(path, 'utf8'));
     if (result.error) this.error(result.error)
-    if (result.code === undefined) this.error('Failed to minify Bootstrap');
+    if (result.code === undefined) this.error(`Failed to minify ${path}`);
     return `export default ${JSON.stringify(result.code)};`;
   }
 };
@@ -36,5 +37,5 @@ export default defineConfig({
   deps: {
     neverBundle: true,
   },
-  plugins: [bootstrapPlugin]
+  plugins: [runtimePlugin]
 });
