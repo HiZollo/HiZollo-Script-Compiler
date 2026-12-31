@@ -25,7 +25,9 @@ const compiler = new Compiler(options: CompilerOptions)
 
 ## ExecutionWorker
 ### 說明
-一個將 [`Worker`](https://nodejs.org/api/worker_threads.html#class-worker) 包裝起來的類別，可以設定程式執行時間上限，輔助安全執行編譯後的 HiZollo Script。
+一個以獨立 Node.js 子行程（啟用 [`--permission`](https://nodejs.org/api/permissions.html)，禁止讀寫檔案、網路、子行程與 worker）執行程式碼的類別，介面與 Worker 相近，可以設定程式執行時間上限，輔助安全執行編譯後的 HiZollo Script。這個子行程不會繼承宿主的環境變數，且工作目錄為宿主目前所在磁碟的根目錄。
+
+完整功能需要 Node.js 26 以上。permission model 從 Node.js 25 起才會限制網路（`--allow-net`），在更舊的版本上仍然可以執行，但子行程會可以連網。
 
 ### 建構子
 ```ts
@@ -100,6 +102,9 @@ const ew = new ExecutionWorker(code: string)
 - `InvalidFunctionParameter`：函式參數宣告錯誤
 - `InvalidAssignmentTarget`：無效的指定目標
 - `MissingExpression`：遺漏運算式
+- `InvalidStringLiteral`：無效的字串字面值
+- `NestingTooDeep`：巢狀層數超過上限
+- `ProgramTooComplex`：程式結構過於複雜，超出編譯器的處理能力
 
 ## Tokens
 一個表示所有 Token 種類的列舉，請參考[原始碼](../src/constant/token.ts)。
@@ -110,6 +115,7 @@ const ew = new ExecutionWorker(code: string)
 一個物件，有以下的鍵值對：
 - `includes`：[`PathMap`](#pathmap) 物件，必須包含 `core` 核心模組。
 - `disabledFunctions`：`string[]`，列出被禁用的函式。可選，預設為 `[]`。
+- `maxNestingDepth`：`number`，括號、運算子與區塊合計的最大巢狀層數，超過時回報 `NestingTooDeep` 並中止編譯。可選，預設為 `256`。
 
 ### PathMap
 一個鍵值都為字串的物件，其鍵表示套件之名稱，值為套件程式之路徑或程式碼。有關套件之詳細敘述請看[此](./guide.md#模組)。
@@ -181,10 +187,19 @@ const ew = new ExecutionWorker(code: string)
   - `maxOldGenerationSizeMb`：數字，可選。
   - `maxYoungGenerationSizeMb`：數字，可選。
   - `stackSizeMb`：數字，可選。
-  - `codeRangeSizeMb`：數字，可選。
 - `stdout`：可選。控制 stdout 的輸出文字上限。是一個數字或是 [`ExecutionOutputLimitOptions`](#executionoutputlimitoptions)。是數字時，上限視作那個數字，超過上限採取的行動則是 `'stop'`。
 - `stderr`：可選。控制 stderr 的輸出文字上限。是一個數字或是 [`ExecutionOutputLimitOptions`](#executionoutputlimitoptions)。是數字時，上限視作那個數字，超過上限採取的行動則是 `'stop'`。
 - `argv`：可選。傳給底下程式的命令列參數，是一個字串陣列。
+- `env`：可選。子行程的環境變數，是一個字串對字串的物件，預設為 `{}`（不繼承宿主的環境變數）。
+- `permissions`：可選。開放給子行程的權限，是一個 [`ExecutionPermissions`](#executionpermissions) 物件。預設全部禁止。
+
+### ExecutionPermissions
+一個物件，有以下的鍵值對，各自對應 Node.js permission model 的參數：
+- `net`：布林值，可選。對應 `--allow-net`，開放所有網路連線。無法限定主機或連接埠，開放後子行程也能連到宿主的 localhost 與內網。
+- `fsRead`：字串陣列，可選。每個路徑對應一個 `--allow-fs-read`。相對路徑以宿主的工作目錄解析；`*` 代表全部；路徑結尾的 `*` 為萬用字元。
+- `fsWrite`：字串陣列，可選。每個路徑對應一個 `--allow-fs-write`，規則同 `fsRead`。
+
+permission model 會跟隨 symlink，因此授權路徑內的 symlink 可能讓子行程存取到授權範圍外的檔案。詳見 [Node.js 文件](https://nodejs.org/api/permissions.html)。
 
 ### ExecutionResult
 一個物件，有以下的鍵值對：

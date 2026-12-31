@@ -44,6 +44,8 @@ const result = compiler.compile(source);
 ```
 編譯器會回傳一個 [`CompileResult`](./docs.md#compileresult) 物件，其中 `build` 物件中會含有建碼。確定沒有編譯錯誤後，你可以使用 `eval`、其他東西或下方的 `ExecutionWorker` 來幫你執行此程式。
 
+編譯結果是一般的 JavaScript，可以在任何 JavaScript 環境中執行。HiZollo Script 中使用者程式只能呼叫匯入模組所提供的函式，但模組的程式碼則與編譯結果在同一個環境中執行，擁有與該環境相同的能力。如果要簡單做一層隔離，Node.js 上可以使用下方的 `ExecutionWorker`，瀏覽器中則可以使用 Web Worker 或 sandbox iframe。
+
 ## 使用 ExecutionWorker
 [ExecutionWorker](./docs.md#executionworker) 是此套件提供用來執行編譯後內容的物件。你可以設定一個執行時間上限，時間到後若沒有結束，他會自動拋出 `EXCEED_RUNTIME_LIMIT` 例外。
 
