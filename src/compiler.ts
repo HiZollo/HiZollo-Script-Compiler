@@ -40,8 +40,8 @@ class Compiler {
     const moduleList = JSON.stringify(Object.fromEntries(resolverResult.importedModule.map(name => [name, true])))
     const disabledModuleFunctionsList = JSON.stringify(Object.fromEntries(this.disabledFunctions.map(name => [name, true])))
     const bootstrapCode = bootstrapCodeTemplate
-      .replace("__HZS_MODULE_LIST__", moduleList)
-      .replace("__HZS_DISABLED_MODULE_FUNCTIONS_LIST__", disabledModuleFunctionsList)
+      .replace("__HZS_MODULE_LIST__", () => moduleList)
+      .replace("__HZS_DISABLED_MODULE_FUNCTIONS_LIST__", () => disabledModuleFunctionsList)
     const resultCode = `${bootstrapCode}${resolverResult.moduleCode}${parserResult.transpiledCode}`;
 
     return {
