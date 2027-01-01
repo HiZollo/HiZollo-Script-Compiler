@@ -1,4 +1,3 @@
-import type { Scanner } from '../structure/scanner';
 import type { TokenOption } from '../types/interfaces';
 
 enum Tokens {
@@ -57,18 +56,10 @@ class Token {
   public left: number;
   public right: number;
   public value: string;
-  constructor(scanner: Scanner, { token, left, right, value }: TokenOption) {
+  constructor({ token, left, right, value }: TokenOption) {
     this.token = token;
     this.left = left;
     this.right = right;
-
-    while (!this.right) {
-      this.left--;
-      const previousLine = scanner.getSource()[this.left-1];
-      if (previousLine === undefined) throw new Error("TOKEN_POSITION_CALCULATION_FAILED")
-
-      this.right = previousLine.length
-    }
     this.value = value;
   }
 

@@ -88,7 +88,8 @@ function getErrorReport<E extends Errors>(errorType: E, token: Token, ...args: E
     location: {
       line: token.left,
       column: Math.max(0, column),
-      length: token.value.length
+      // 跨行的 raw string 只標第一行
+      length: token.value.split('\n', 1)[0]!.length
     },
     ...(details !== undefined ? { details } : {})
   } as CompileErrorFor<E>;

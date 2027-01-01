@@ -187,3 +187,13 @@ test('syntax: file with comment only compiles', () => {
   assert.equal(result3.errorCount, 0);
 })
 
+
+test('syntax: tokens do not span lines', async () => {
+  // 1.9.0 以前會把行尾與下一行開頭的字元讀成同一個運算子，例如 `:` 換行 `=` 變成 `:=`
+  for (const source of ['x :\n= 1', 'x := 1\n{ x <\n= 1 } (\n)', 'x := 1\nx <\n-> x', '>>\n> "Util"']) {
+    assert.ok(compile(source).errorCount > 0, source);
+  }
+
+  const result = await compileAndRun('x := 1\n<<< x\n.5\n<<< 2');
+  assert.equal(result.stdout, '12');
+})
