@@ -20,8 +20,22 @@ function isUnicodeScalarValue(code: number): boolean {
   return code <= 0x10FFFF && (code < 0xD800 || code > 0xDFFF);
 }
 
+// C++23 [lex.string] 的 d-char：基本字元集中除了空白、括號、反斜線與控制字元外的字元，最多 16 個
+const rawStringDelimiter = `"([A-Za-z0-9_{}\\[\\]#<>%:;.?*+\\-/^&|~!=,"']{0,16})\\(`;
+const rawStringPrefix = new RegExp(`^R${rawStringDelimiter}`);
+
+/** 解碼 raw string R"delim(...)delim"：內容不處理跳脫，單獨的 CR 視為換行 */
+function decodeRawStringLiteral(raw: string): string | null {
+  const prefix = rawStringPrefix.exec(raw);
+  if (!prefix) return null;
+  const terminator = `)${prefix[1]}"`;
+  if (raw.length < prefix[0].length + terminator.length || !raw.endsWith(terminator)) return null;
+  return raw.slice(prefix[0].length, raw.length - terminator.length).replace(/\r/g, '\n');
+}
+
 /** 將含雙引號的字串 token 解碼成實際值；不合法時回傳 null */
 function decodeStringLiteral(raw: string): string | null {
+  if (raw[0] === 'R') return decodeRawStringLiteral(raw);
   let result = '';
 
   for (let i = 1; i < raw.length - 1; i++) {
@@ -74,4 +88,4 @@ function decodeStringLiteral(raw: string): string | null {
   return result;
 }
 
-export { decodeStringLiteral };
+export { decodeStringLiteral, rawStringDelimiter };

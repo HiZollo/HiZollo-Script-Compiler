@@ -1,6 +1,9 @@
 import { Token, Tokens } from '../constant/token';
+import { rawStringDelimiter } from './string-literal';
 
 type textIdType = string | -1;
+
+const rawStringPrefix = new RegExp(rawStringDelimiter, 'y');
 
 class Scanner {
   private source: string[] = [];
@@ -80,6 +83,13 @@ class Scanner {
           // @ts-ignore
           if (this.nextWord === -1) break;
         } while (/[A-Za-z0-9]/.test(this.nextWord) && nowLine === this.linePosition);
+
+        // R" 開頭為 raw string；分隔符號不合法時當成一般字串掃描，由 decodeStringLiteral 回報錯誤
+        if (tokenValue === 'R' && this.nextWord === '"' && nowLine === this.linePosition) {
+          const rawString = this.scanRawString();
+          if (rawString) return rawString;
+          continue;
+        }
 
         // 回傳
         return this.makeToken(Tokens.Identifier, tokenValue);
@@ -428,6 +438,45 @@ class Scanner {
       }
 
     }
+  }
+
+  // 讀取 C++ 風格的 raw string R"delim(...)delim"，可跨行；目前指標位於 R 後面的雙引號
+  private scanRawString(): Token | null {
+    rawStringPrefix.lastIndex = this.charPosition;
+    const prefix = rawStringPrefix.exec(this.currentLine);
+    if (!prefix) return null;
+
+    const terminator = `)${prefix[1]}"`;
+    let value = 'R' + prefix[0];
+    let line = this.currentLine;
+    let nextLineIndex = this.linePosition;
+    let from = this.charPosition + prefix[0].length;
+
+    // 終止符不含換行，逐行搜尋即可
+    while (true) {
+      const end = line.indexOf(terminator, from);
+      if (end !== -1) {
+        value += line.slice(from, end + terminator.length);
+        this.currentLine = line;
+        this.linePosition = nextLineIndex;
+        this.charPosition = end + terminator.length - 1;
+        this.advance();
+        // shortcut: 跨行的 raw string 回報錯誤時欄位會是 0，之後若 token 記錄起點再改
+        return this.makeToken(Tokens.String, value);
+      }
+      if (nextLineIndex === this.source.length) break;
+      value += line.slice(from) + '\n';
+      line = this.source[nextLineIndex++]!;
+      from = 0;
+    }
+
+    // 沒有終止符：如同 C++ 吞掉檔案剩餘部分，錯誤標在 R"delim( 上
+    this.charPosition += prefix[0].length;
+    const token = this.makeToken(Tokens.String, 'R' + prefix[0]);
+    this.linePosition = this.source.length;
+    this.currentLine = '';
+    this.nextWord = -1;
+    return token;
   }
 
   private makeToken(token: Tokens, text: string): Token {
