@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { parse, resolve } from 'node:path';
-import type { ExecutionPermissions, ExecuteOptions, ExecutionResult, ExecutionOutputLimitBehavior, ExecutionOutputLimitOptions } from '../types/interfaces';
+import type { ExecutionPermissions, ExecuteOptions, ExecutionResult, ExecutionOutputLimitOptions } from '../types/interfaces';
 import entryCodeTemplate from 'virtual:hzscript-entry';
 import { ExecutionError, ExecutionErrorCode } from './executionError';
 import { captureOutput, createOutputCapture, ExecutionOutputExceededLimitError, type ExecutionOutputCapture } from './outputCapture';

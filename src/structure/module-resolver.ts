@@ -4,12 +4,6 @@ import type { CompileError, CompileErrorDetailsMap, ModuleResolverResult, PathMa
 
 type ModuleState = 'visiting' | 'resolved' | 'failed';
 
-type ModuleFailure =
-  | { error: Errors.ModuleNotFound }
-  | { error: Errors.ModuleLoadFailed }
-  | { error: Errors.CircularDependency; details: CompileErrorDetailsMap[Errors.CircularDependency]; }
-  | { error: Errors.DependencyNotFound; details: CompileErrorDetailsMap[Errors.DependencyNotFound]; };
-
 interface ExtractedPreamble {
   preamble: string;
   body: string;
@@ -30,7 +24,6 @@ class ModuleResolver {
   private importedModule: string[] = [];
   private explicitImportedSet: Set<string> = new Set<string>();
   private moduleStates: Map<string, ModuleState> = new Map<string, ModuleState>();
-  private moduleFailure: Map<string, ModuleFailure> = new Map<string, ModuleFailure>();
   private parsedModules: Map<string, ParsedModule> = new Map<string, ParsedModule>();
   private resolvingStack: string[] = [];
   private moduleCode: string = '';
@@ -42,7 +35,6 @@ class ModuleResolver {
 
     this.explicitImportedSet.clear();
     this.moduleStates.clear();
-    this.moduleFailure.clear();
     this.parsedModules.clear()
 
     this.resolvingStack = [];
@@ -70,6 +62,7 @@ class ModuleResolver {
       }
 
       this.explicitImportedSet.add(moduleName);
+      this.clearFailedStates();
       this.resolveModule(moduleName, token, false);
     }
 
@@ -78,6 +71,13 @@ class ModuleResolver {
       moduleCode: this.moduleCode,
       importedModule: this.importedModule
     };
+  }
+
+  // 失敗狀態只在同一次引入內有效，讓每個引入都以自己的依賴路徑回報錯誤
+  private clearFailedStates(): void {
+    for (const [name, state] of this.moduleStates) {
+      if (state === 'failed') this.moduleStates.delete(name);
+    }
   }
 
   private loadCoreModule(): void {
@@ -195,21 +195,13 @@ class ModuleResolver {
 
     const state = this.moduleStates.get(moduleName);
     if (state === 'resolved') return true;
-    if (state === 'failed') {
-      const failure = this.moduleFailure.get(moduleName);
-      if (failure) this.reportFailure(failure, originToken);
-      return false;
-    }
+    if (state === 'failed') return false; // 這次引入已經回報過
 
     // 走回正在解析的模組，代表循環依賴
     if (state === 'visiting') {
       const cycleStart = this.resolvingStack.indexOf(moduleName);
       const cycle = [...this.resolvingStack.slice(cycleStart), moduleName];
       this.reportError(Errors.CircularDependency, originToken, { cycle });
-      this.moduleFailure.set(moduleName, { 
-        error: Errors.CircularDependency,
-        details: { cycle }
-      });
       return false;
     }
 
@@ -247,21 +239,12 @@ class ModuleResolver {
 
       if (errorCode === 'MODULE_NOT_FOUND' || errorCode === 'ENOENT' || errorCode === 'ENOTDIR') {
         if (isDependency) {
-          const dependencyChain = [...this.resolvingStack]
-          this.reportError(Errors.DependencyNotFound, originToken, { dependencyChain });
-          this.moduleFailure.set(moduleName, {
-            error: Errors.DependencyNotFound,
-            details: { dependencyChain }
-          });
+          this.reportError(Errors.DependencyNotFound, originToken, { dependencyChain: [...this.resolvingStack] });
         } else {
           this.reportError(Errors.ModuleNotFound, originToken);
-          this.moduleFailure.set(moduleName, { error: Errors.ModuleNotFound });
         }
       } else {
         this.reportError(Errors.ModuleLoadFailed, originToken);
-        this.moduleFailure.set(moduleName, {
-          error: Errors.ModuleLoadFailed
-        });
       }
 
       this.moduleStates.set(moduleName, 'failed');
@@ -273,23 +256,6 @@ class ModuleResolver {
 
   private reportError<E extends Errors>(error: E, token: Token, ...args: E extends keyof CompileErrorDetailsMap ? [details: CompileErrorDetailsMap[E]] : []): void {
     this.errors.push(getErrorReport(error, token, ...args));
-  }
-
-  private reportFailure(failure: ModuleFailure, token: Token): void {
-    switch (failure.error) {
-      case Errors.CircularDependency:
-        this.reportError(failure.error, token, failure.details);
-        break;
-
-      case Errors.DependencyNotFound:
-        this.reportError(failure.error, token, failure.details);
-        break;
-
-      case Errors.ModuleNotFound:
-      case Errors.ModuleLoadFailed:
-        this.reportError(failure.error, token);
-        break;
-    }
   }
 }
 

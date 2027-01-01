@@ -317,7 +317,7 @@ class Parser {
       if (this.nowTokenIs(Tokens.Swap)) {
         // 往前移一格已對識別字做檢查
         this.revert();
-        this.Identifier(true, false); // 檢查但不建碼
+        this.checkIdentifier();
         this.movePointerToNext();
 
         if (!this.nowTokenIs(Tokens.Identifier)) {
@@ -328,7 +328,7 @@ class Parser {
         }
 
         const secondToken = this.nowToken;
-        this.Identifier(true, false); // 檢查但不建碼
+        this.checkIdentifier();
 
         // 建碼
         const identifier1 = this.getResolvedIdentifier(nowId.value);
@@ -645,28 +645,13 @@ class Parser {
     this.buildCode(this.expressionParser.parse());
   }
 
-  // 檢查識別字
-  private Identifier(checkExist = true, build = true, idToken = this.nowToken): void {
-    // 如果不是識別字就是有問題
-    if (idToken?.token !== Tokens.Identifier) {
-      this.reportError(Errors.MissingIdentifier, this.nowToken);
-      return;
-    }
-
-    // 需要檢查才抓取識別字物件
-    const identifier = checkExist
-      ? this.getResolvedIdentifier(idToken.value)
-      : undefined;
-
-    // 抓取不到代表沒有宣告
-    if (checkExist && !identifier) {
+  // 檢查目前的識別字是否已宣告，不建碼
+  private checkIdentifier(): void {
+    if (!this.getResolvedIdentifier(this.nowToken!.value)) {
       this.reportError(Errors.IdentifierNotDefined, this.nowToken);
-    } else if (build) {
-      const name = identifier?.accessName ?? new Identifier(idToken, this.nowLevel).accessName
-      this.buildCode(name)
     }
 
-    this.movePointerToNext()
+    this.movePointerToNext();
   }
 
   // 檢查字串

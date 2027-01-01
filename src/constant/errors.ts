@@ -1,5 +1,5 @@
 import type { Token } from './token';
-import type { CompileError, CompileErrorDetailsMap, CompileErrorFor } from '../types/interfaces';
+import type { CompileErrorDetailsMap, CompileErrorFor } from '../types/interfaces';
 
 enum Errors {
   UnknownStatement,

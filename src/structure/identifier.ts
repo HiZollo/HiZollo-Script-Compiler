@@ -25,10 +25,6 @@ class IdentifierTable {
   // Name -> Active Bindings
   private byName = new Map<string, Identifier[]>();
 
-  getId(name: string, level: number): Identifier | undefined {
-      return this.byScope.get(level)?.get(name);
-  }
-
   getVisibleId(name: string): Identifier | undefined {
       const bindings = this.byName.get(name);
       return bindings?.at(-1);

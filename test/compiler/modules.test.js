@@ -204,3 +204,42 @@ function fromC() {
   assert.deepEqual(error.details.cycle, ['A', 'B', 'A']);
 });
 
+test('module errors: each import reports failures with its own dependency chain', () => {
+  const requires = name => `code:// #require "${name}"\n`;
+  const report = (includes, source) => compile(source, createCompiler({ includes })).errorMessages.errors
+    .map(({ error, location, details }) => [error, location.line, details?.dependencyChain ?? details?.cycle]);
+
+  // 共用的依賴 C 失敗
+  assert.deepEqual(
+    report({ A: requires('C'), B: requires('C'), C: requires('Missing') }, '>>> "A"\n>>> "B"'),
+    [
+      [Errors.DependencyNotFound, 1, ['A', 'C', 'Missing']],
+      [Errors.DependencyNotFound, 2, ['B', 'C', 'Missing']]
+    ]
+  );
+
+  // 依賴找不到之後再直接引入同一個模組
+  assert.deepEqual(
+    report({ A: requires('Missing'), B: requires('Missing') }, '>>> "A"\n>>> "B"\n>>> "Missing"'),
+    [
+      [Errors.DependencyNotFound, 1, ['A', 'Missing']],
+      [Errors.DependencyNotFound, 2, ['B', 'Missing']],
+      [Errors.ModuleNotFound, 3, undefined]
+    ]
+  );
+
+  // 循環依賴
+  assert.deepEqual(
+    report({ A: requires('B'), B: requires('A') }, '>>> "A"\n>>> "B"'),
+    [
+      [Errors.CircularDependency, 1, ['A', 'B', 'A']],
+      [Errors.CircularDependency, 2, ['B', 'A', 'B']]
+    ]
+  );
+
+  // 同一次引入中，共用的失敗依賴只回報一次
+  assert.deepEqual(
+    report({ A: 'code:// #require "B"\n// #require "C"\n', B: requires('Missing'), C: requires('Missing') }, '>>> "A"'),
+    [[Errors.DependencyNotFound, 1, ['A', 'B', 'Missing']]]
+  );
+});
