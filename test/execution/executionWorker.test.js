@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createServer } from 'node:net';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 
@@ -76,6 +76,34 @@ test('executionWorker: host environment variables are not inherited', async () =
 test('executionWorker: env option is injected', async () => {
   const result = await execute(`process.stdout.write(process.env.FOO);`, { env: { FOO: 'bar' } });
   assert.equal(result.stdout, 'bar');
+});
+
+test('executionWorker: env cannot change how the child process starts', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'hzs-'));
+  try {
+    const preload = join(directory, 'preload.cjs');
+    await writeFile(preload, `process.stdout.write('preloaded,');`);
+    const result = await execute(`
+      let code = 'ok';
+      try { process.getBuiltinModule('fs').readFileSync(${JSON.stringify(import.meta.filename)}); } catch (e) { code = e.code; }
+      process.stdout.write(code);
+    `, { env: { NODE_OPTIONS: `--allow-fs-read=* --require=${JSON.stringify(preload)}` } });
+    assert.equal(result.stdout, 'ERR_ACCESS_DENIED');
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('executionWorker: TZ in env sets the time zone', async () => {
+  const code = `process.stdout.write(String(new Date(0).getHours()));`;
+  assert.equal((await execute(code, { env: { TZ: 'Asia/Taipei' } })).stdout, '8');
+  assert.equal((await execute(code, { env: { TZ: 'America/New_York' } })).stdout, '19');
+});
+
+test('executionWorker: env values are passed through verbatim', async () => {
+  const env = { A: '__HZS_USER_CODE__', B: '__HZS_ENV__', C: `"'\`\${1}$&\\\n\u2028你😩` };
+  const result = await execute(`process.stdout.write(JSON.stringify([process.env.A, process.env.B, process.env.C]));`, { env });
+  assert.deepEqual(JSON.parse(result.stdout), Object.values(env));
 });
 
 test('executionWorker: filesystem, network and child processes are denied', async () => {

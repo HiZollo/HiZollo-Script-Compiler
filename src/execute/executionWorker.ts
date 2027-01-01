@@ -11,8 +11,9 @@ class ExecutionTimeoutError extends ExecutionError {
   }
 }
 
-function makeEntry(code: string): string {
-  return entryCodeTemplate.replace('__HZS_USER_CODE__', () => JSON.stringify(code));
+function makeEntry(code: string, env: Record<string, string>): string {
+  // 一次取代完，避免 env 或程式碼的內容剛好含有另一個佔位符
+  return entryCodeTemplate.replace(/__HZS_(ENV|USER_CODE)__/g, (_, name) => JSON.stringify(name === 'ENV' ? env : code));
 }
 
 const OOM_MESSAGE = 'JavaScript heap out of memory';
@@ -82,7 +83,7 @@ class ExecutionWorker {
       // --permission 下沒有任何 --allow-*：禁止讀寫檔案、網路、子行程、worker
       const child = spawn(process.execPath, ['--permission', ...toPermissionFlags(options.permissions), ...toNodeFlags(options.resourceLimits), '-', ...(options.argv ?? [])], {
         cwd: parse(process.cwd()).root,
-        env: options.env ?? {},
+        env: {}, // 使用者的 env 由 entry 在啟動後寫入，否則 NODE_OPTIONS 之類的變數可以解除沙箱
         stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
         windowsHide: true
       });
@@ -106,7 +107,7 @@ class ExecutionWorker {
       }
 
       child.stdin!.on('error', () => {}); // 子行程提早結束時的 EPIPE
-      child.stdin!.end(makeEntry(this.code));
+      child.stdin!.end(makeEntry(this.code, options.env ?? {}));
 
       child.stdout!.on('data', chunk => {
         if (!terminationRequested) captureOutput(stdout, chunk, onHalt);

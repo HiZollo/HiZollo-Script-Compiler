@@ -209,7 +209,7 @@ tokenize(source: string): ScannedToken[]
 - `stdout`：可選。控制 stdout 的輸出文字上限。是一個數字或是 [`ExecutionOutputLimitOptions`](#executionoutputlimitoptions)。是數字時，上限視作那個數字，超過上限採取的行動則是 `'stop'`。
 - `stderr`：可選。控制 stderr 的輸出文字上限。是一個數字或是 [`ExecutionOutputLimitOptions`](#executionoutputlimitoptions)。是數字時，上限視作那個數字，超過上限採取的行動則是 `'stop'`。
 - `argv`：可選。傳給底下程式的命令列參數，是一個字串陣列。
-- `env`：可選。子行程的環境變數，是一個字串對字串的物件，預設為 `{}`（不繼承宿主的環境變數）。
+- `env`：可選。子行程的環境變數，是一個字串對字串的物件，預設為 `{}`（不繼承宿主的環境變數）。這些變數在 Node.js 啟動後才會設定，因此 `NODE_OPTIONS`、`LANG` 等只在啟動時讀取的變數不會生效；`TZ` 仍然有效。
 - `permissions`：可選。開放給子行程的權限，是一個 [`ExecutionPermissions`](#executionpermissions) 物件。預設全部禁止。
 
 ### ExecutionPermissions
