@@ -1,5 +1,6 @@
 import { Errors, getErrorReport } from '../constant/errors';
 import { Token } from '../constant/token';
+import { decodeStringLiteral } from './string-literal';
 import type { CompileError, CompileErrorDetailsMap, ModuleResolverResult, PathMapWithCore } from '../types/interfaces';
 
 type ModuleState = 'visiting' | 'resolved' | 'failed';
@@ -46,7 +47,11 @@ class ModuleResolver {
 
     // 依照 Parser 提供的 Token 順序解析模組
     for (const token of explicitImportedModule) {
-      const moduleName = token.value.slice(1, -1);
+      const moduleName = decodeStringLiteral(token.value);
+      if (moduleName === null) {
+        this.reportError(Errors.InvalidStringLiteral, token);
+        continue;
+      }
 
       // 不允許手動引入核心模組
       if (moduleName === 'core') {

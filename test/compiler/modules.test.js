@@ -243,3 +243,18 @@ test('module errors: each import reports failures with its own dependency chain'
     [[Errors.DependencyNotFound, 1, ['A', 'B', 'Missing']]]
   );
 });
+
+test('module import: module names are decoded as string literals', () => {
+  const errorsOf = source => compile(source).errorMessages.errors.map(error => error.error);
+
+  for (const literal of ['R"(Math)"', 'R"x(Math)x"', String.raw`"\x{4d}ath"`]) {
+    assert.deepEqual(errorsOf(`>>> ${literal}\n<<< add(1, 2)`), [], literal);
+  }
+
+  assert.deepEqual(errorsOf('>>> "Math"\n>>> R"(Math)"'), [Errors.AlreadyImported]);
+  assert.deepEqual(errorsOf('>>> R"(core)"'), [Errors.CantImportCoreModule]);
+
+  for (const literal of [String.raw`"\q"`, 'R"(Math']) {
+    assert.deepEqual(errorsOf(`>>> ${literal}`), [Errors.InvalidStringLiteral], literal);
+  }
+});
