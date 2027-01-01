@@ -79,3 +79,22 @@ test('expression: long unary operator', async () => {
 
   assert.equal(result.stdout, '1-1-1');
 });
+
+test('expression: power operator', async () => {
+  const result = await compileAndRun(`
+<<< 2 ^ 3 <<< ","
+<<< 2 ^ 3 ^ 2 <<< ","
+<<< -2 ^ 2 <<< ","
+<<< (-2) ^ 2 <<< ","
+<<< 2 ^ -1 <<< ","
+<<< 2 * 3 ^ 2 <<< ","
+<<< 10 % 4 ^ 2 <<< ","
+<<< 4 ^ 0.5 <<< ","
+x := 2
+x = x ^ 3
+<<< x
+`);
+
+  // 右結合；優先序高於一元負號與乘除
+  assert.equal(result.stdout, '8,512,-4,4,0.5,18,10,2,8');
+});

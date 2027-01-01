@@ -195,3 +195,11 @@ test('diagnostic: maxNestingDepth can be raised', () => {
   assert.equal(compile(source).errorCount, 1);
   assert.equal(compile(source, createCompiler({ maxNestingDepth: 400 })).errorCount, 0);
 });
+
+test('diagnostic: InvalidReferenceArgument points at the argument', () => {
+  const assignment = compile('$t := (*a) (\n)\nx := 1\n$t(x = 2)').errorMessages.errors;
+  assert.deepEqual(assignment.map(error => [error.error, error.location]), [[Errors.InvalidReferenceArgument, { line: 4, column: 4, length: 1 }]]);
+
+  const moduleCall = compile('>>> "Util"\n$t := (*a) (\n)\n$t(choose(1))').errorMessages.errors;
+  assert.deepEqual(moduleCall.map(error => [error.error, error.location]), [[Errors.InvalidReferenceArgument, { line: 4, column: 4, length: 6 }]]);
+});
