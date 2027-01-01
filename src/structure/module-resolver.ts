@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { Errors, getErrorReport } from '../constant/errors';
 import { Token } from '../constant/token';
 import type { CompileError, CompileErrorDetailsMap, ModuleResolverResult, PathMapWithCore } from '../types/interfaces';
@@ -89,7 +88,8 @@ class ModuleResolver {
   private readModule(pathOrCode: string): string {
     return pathOrCode.startsWith('code:')
       ? pathOrCode.slice(5)
-      : readFileSync(pathOrCode, 'utf-8');
+      // 不靜態引入 node:fs，讓瀏覽器 host 也能使用；沒有 fs 時丟出的 TypeError 會成為 ModuleLoadFailed
+      : globalThis.process.getBuiltinModule('fs').readFileSync(pathOrCode, 'utf-8');
   }
 
   private readModuleByName(name: string): string {

@@ -79,3 +79,16 @@ for (const item of cases) {
   });
 }
 
+
+test('diagnostic: ModuleLoadFailed without fs (browser host)', () => {
+  const compiler = createCompiler({ includes: { Disk: '/nonexistent/disk.js' } });
+  const original = process.getBuiltinModule;
+  process.getBuiltinModule = undefined;
+  try {
+    const result = compile(`\n>>> "Disk"\n`, compiler);
+    assertContainsError(result, Errors.ModuleLoadFailed, 'no-fs');
+    assert.equal(result.errorCount, 1, result.errorMessages.textify);
+  } finally {
+    process.getBuiltinModule = original;
+  }
+});

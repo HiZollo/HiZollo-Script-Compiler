@@ -9,6 +9,14 @@ import { decodeStringLiteral } from './string-literal';
 
 class NestingTooDeepError extends Error {}
 
+// 這些錯誤發生時 Parser 沒有失去同步（或已無法繼續），一律回報且不進入錯誤恢復狀態
+const nonSyntaxErrors = new Set([
+  Errors.IdentifierNotDefined, Errors.RedeclareIdentifier, Errors.RedeclareFunction, Errors.RedeclareParameter,
+  Errors.FunctionNotDefined, Errors.OverloadNotFound, Errors.UseDisabledModuleFunction,
+  Errors.InvalidReferenceArgument, Errors.InvalidAssignmentTarget, Errors.InappropriateBreakStatement,
+  Errors.ReturnOutsideFunction, Errors.InvalidStringLiteral, Errors.NestingTooDeep, Errors.ProgramTooComplex
+]);
+
 // 偵測程式巢狀太深時 StackOverflow 的錯誤
 // 在 V8 / JSC 會拋出 RangeError，SpiderMonkey 則是 InternalError
 function isStackOverflow(error: unknown): boolean {
@@ -31,6 +39,8 @@ class Parser {
   private tempCounter: bigint = 0n;
   private nestingDepth: number = 0;
   private maxNestingDepth: number;
+  // 語法錯誤後到成功吃下一個 token 之前不再報語法錯誤，避免連鎖錯誤
+  private panicking: boolean = false;
 
   public nowToken: Token | null = null;
   public errors: CompileError[] = [];
@@ -67,6 +77,7 @@ class Parser {
     this.importedModule = [];
     this.tempCounter = 0n;
     this.nestingDepth = 0;
+    this.panicking = false;
 
     this.nowToken = null;
     this.errors = [];
@@ -93,8 +104,14 @@ class Parser {
     }
   }
 
-  // 將指向某 Token 的指標移動至下一個
+  // 吃掉目前的 Token，並結束錯誤恢復狀態
   private movePointerToNext(): void {
+    this.skip();
+    this.panicking = false;
+  }
+
+  // 錯誤恢復時略過目前的 Token
+  private skip(): void {
     this.pointer++;
     this.nowToken = this.tokens[this.pointer] ?? null;
   }
@@ -161,9 +178,11 @@ class Parser {
       if (!lastToken) return;
       token = lastToken
     }
-    const report = getErrorReport(errorType, token)
-    this.errors.push(report)
-    this.movePointerToNext();
+    if (!nonSyntaxErrors.has(errorType)) {
+      if (this.panicking) return;
+      this.panicking = true;
+    }
+    this.errors.push(getErrorReport(errorType, token));
   }
 
   // 從編譯錯誤中回復
@@ -173,7 +192,7 @@ class Parser {
     if (!followToken) return;
 
     while (this.nowToken && !followToken.includes(this.nowToken.token)) {
-      this.movePointerToNext()
+      this.skip();
     }
   }
 
@@ -242,6 +261,7 @@ class Parser {
       }
       this.revert();
       this.reportError(Errors.MissingModuleName, this.nowToken);
+      this.skip();
       this.recover(Tokens.Include);
       return;
     }
@@ -251,7 +271,10 @@ class Parser {
   }
 
   private Statement(): void {
+    const start = this.pointer;
     this.nest(() => this.StatementBody());
+    // 敘述沒有吃掉任何 Token 時略過一個，保證會前進
+    if (this.pointer === start) this.skip();
   }
 
   private StatementBody(): void {
@@ -350,19 +373,16 @@ class Parser {
 
     // break 或 continue，只能使用在迴圈內
     if (this.nowTokenIs(Tokens.Arrow)) {
-      if (this.insideLoop) {
+      if (!this.insideLoop) {
+        this.reportError(Errors.InappropriateBreakStatement, this.nowToken);
+      }
+      this.movePointerToNext();
+      if (this.nowTokenIs(Tokens.Bar)) {
+        this.buildCode("break;");
         this.movePointerToNext();
-        if (this.nowTokenIs(Tokens.Bar)) {
-          this.buildCode("break;");
-          this.movePointerToNext();
-          return;
-        }
-        this.buildCode("continue;");
         return;
       }
-
-      this.reportError(Errors.InappropriateBreakStatement, this.nowToken);
-      this.recover(Tokens.Statement);
+      this.buildCode("continue;");
       return;
     }
 
@@ -543,8 +563,11 @@ class Parser {
         this.movePointerToNext();
       } else {
         this.reportError(Errors.MissingRightSquareBracket, this.nowToken);
-        this.recover(Tokens.Loop);
-        return; // 少了 ] 就放棄這個迴圈
+        // 少了 ] 但後面就是區塊時照常解析，否則放棄這個迴圈
+        if (!this.nowTokenIs(Tokens.LeftBracket)) {
+          this.recover(Tokens.Loop);
+          return;
+        }
       }
 
       // 檢查區塊開始
@@ -634,6 +657,8 @@ class Parser {
     } else {
       this.reportError(Errors.MissingArrow, this.nowToken);
       this.recover(Tokens.LoopHead);
+      // 仍然宣告變數，避免迴圈內誤報未宣告
+      this.declareVariable(indexIdentifier);
       return;
     }
 
@@ -679,10 +704,7 @@ class Parser {
     // 抓取不到代表沒有宣告
     if (checkExist && !identifier) {
       this.reportError(Errors.IdentifierNotDefined, this.nowToken);
-      return;
-    }
-
-    if (build) {
+    } else if (build) {
       const name = identifier?.accessName ?? new Identifier(idToken, this.nowLevel).accessName
       this.buildCode(name)
     }
@@ -698,6 +720,7 @@ class Parser {
       if (value === null) {
         this.buildCode('""');
         this.reportError(Errors.InvalidStringLiteral, this.nowToken);
+        this.movePointerToNext();
         return;
       }
       this.buildCode(JSON.stringify(value));
@@ -746,17 +769,14 @@ class Parser {
 
       const parameterToken = this.nowToken!;
 
-      // 如果已經出現在參數列表
+      // 如果已經出現在參數列表就報錯，但繼續讀取其他參數
       if (parameterNames.has(parameterToken.value)) {
         this.reportError(Errors.RedeclareParameter, parameterToken);
-        this.recover(Tokens.FunctionDeclarationParameter);
-        break;
+      } else {
+        // 加入參數列表並製作識別字物件
+        parameterNames.add(parameterToken.value);
+        parameters.push(new Identifier(parameterToken, parameterLevel, byReference));
       }
-
-      // 加入參數列表並製作識別字物件
-      parameterNames.add(parameterToken.value);
-      const parameter = new Identifier(parameterToken, parameterLevel, byReference);
-      parameters.push(parameter);
       this.movePointerToNext()
 
       // 如果是逗號就繼續往下
@@ -773,15 +793,15 @@ class Parser {
       this.reportError(Errors.MissingRightBracket, this.nowToken);
       this.recover(Tokens.FunctionDeclarationParameter);
     }
-
-    this.movePointerToNext()
+    if (this.nowTokenIs(Tokens.RightBracket)) {
+      this.movePointerToNext();
+    }
 
     // 宣告函式
     const declaration = new FunctionDeclaration(functionToken, declarationLevel, parameters);
+    // 重複宣告時仍解析函式本體，避免本體被當成外層敘述而連鎖報錯
     if (!this.functionTable.declare(declaration)) {
       this.reportError(Errors.RedeclareFunction, functionToken);
-      this.recover(Tokens.FunctionDeclaration);
-      return;
     }
 
     // 進入區塊
@@ -837,8 +857,6 @@ class Parser {
   private ReturnStatement(): void {
     if (!this.insideFunction) {
       this.reportError(Errors.ReturnOutsideFunction, this.nowToken);
-      this.recover(Tokens.ReturnStatement);
-      return;
     }
     this.movePointerToNext();
     this.buildCode("return ");

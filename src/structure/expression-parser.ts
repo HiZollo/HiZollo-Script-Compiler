@@ -1,5 +1,5 @@
 import { Errors } from '../constant/errors';
-import { booleanOperators, followTokenSet, Token, Tokens } from '../constant/token';
+import { booleanOperators, Token, Tokens } from '../constant/token';
 import type { FunctionDeclaration } from './function';
 import type { Identifier } from './identifier';
 import { decodeStringLiteral } from './string-literal';
@@ -151,10 +151,6 @@ class ExpressionParser {
 
     this.context.report(Errors.MissingExpression, token);
 
-    if (token && !this.isExpressionBoundary(token.token)) {
-      this.context.advance();
-    }
-
     return { type: 'Error', error: Errors.MissingExpression, token: token };
   }
 
@@ -283,9 +279,8 @@ class ExpressionParser {
     const name = this.context.current()!;
 
     if (this.context.isModuleFunctionDisabled(name)) {
+      // 仍照常解析呼叫，避免參數被當成後續敘述而連鎖報錯
       this.context.report(Errors.UseDisabledModuleFunction, name);
-      this.context.recover(Tokens.ModuleFunction);
-      return { type: 'Error', error: Errors.UseDisabledModuleFunction, token: name };
     }
 
     this.context.advance();
@@ -324,9 +319,8 @@ class ExpressionParser {
 
     if (token?.token === Tokens.String) {
       const value = decodeStringLiteral(token.value);
-      // report 會自動前進到下一個 token
       if (value === null) this.context.report(Errors.InvalidStringLiteral, token);
-      else this.context.advance();
+      this.context.advance();
       return { type: 'Atom', code: JSON.stringify(value ?? ''), assignable: false, isReference: false, token };
     }
 
@@ -563,10 +557,6 @@ class ExpressionParser {
 
   private isBooleanOperator(operator: Tokens): boolean {
     return booleanOperators.includes(operator);
-  }
-
-  private isExpressionBoundary(token: Tokens): boolean {
-    return followTokenSet[Tokens.Expression]!.includes(token);
   }
 }
 
