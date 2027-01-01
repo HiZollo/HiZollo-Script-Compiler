@@ -8,6 +8,7 @@
 - [ExecutionOutputExceededLimitError](#ExecutionOutputExceededLimitError)
 - [Errors](#Errors)
 - [Tokens](#Tokens)
+- [tokenize](#tokenize)
 - [類別定義](#類別定義)
 
 ## Compiler
@@ -109,6 +110,17 @@ const ew = new ExecutionWorker(code: string)
 ## Tokens
 一個表示所有 Token 種類的列舉，請參考[原始碼](../src/constant/token.ts)。
 
+## tokenize
+```ts
+tokenize(source: string): ScannedToken[]
+```
+將 HiZollo Script 原始碼切成 token，依出現順序回傳 [`ScannedToken`](#scannedtoken) 陣列，可以用來製作語法上色等工具。
+
+- 只做詞法分析，不會檢查語法，也不會因為原始碼有錯誤而拋出例外。
+- 結果包含註解（`Tokens.Comments`），不包含空白。
+- 無法辨識的內容與沒有結尾的一般字串，種類為 `Tokens.ERROR`。
+- 每個 token 只佔一行。跨行的 raw string 會拆成每行一個 `Tokens.String`，其中的空行沒有 token。沒有結尾的 raw string 會延伸到原始碼結尾。
+
 ## 類別定義
 
 ### CompilerOptions
@@ -147,9 +159,14 @@ const ew = new ExecutionWorker(code: string)
 
 ### DiagnosticLocation
 一個物件，有以下的鍵值對：
-- `line`：數字，對應到此錯誤發生之行號。
-- `column`：數字，對應到錯誤發生位置在該行的欄位索引。
-- `length`：數字，表示錯誤位置涵蓋的長度。
+- `line`：數字，行號，從 1 開始。
+- `column`：數字，在該行的起始欄位，從 1 開始，以 UTF-16 code unit 計。
+- `length`：數字，涵蓋的長度，以 UTF-16 code unit 計。
+
+### ScannedToken
+一個物件，包含 [`DiagnosticLocation`](#diagnosticlocation) 的所有鍵值對，以及：
+- `token`：[`Tokens`](#tokens) 列舉的值，表示 token 的種類。
+- `value`：字串，此 token 在原始碼中的文字。
 
 ### CompileErrorDetailsMap
 依據錯誤類型（[`Errors`](#errors)）提供額外資訊，內容如下：

@@ -59,6 +59,11 @@ export interface DiagnosticLocation {
   length: number;
 }
 
+export interface ScannedToken extends DiagnosticLocation {
+  token: Tokens;
+  value: string;
+}
+
 export interface CompileErrorBase<E extends Errors> {
   error: E;
   errorText: string;
