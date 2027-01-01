@@ -88,6 +88,7 @@ class ExecutionWorker {
       });
 
       let terminationRequested = false;
+      let timeout: ReturnType<typeof setTimeout> | undefined;
       let errorMessage: string | undefined;
       let outOfMemory = false;
       let stderrTail = '';
@@ -120,15 +121,18 @@ class ExecutionWorker {
         captureOutput(stderr, chunk, onHalt);
       })
 
-      child.once('message', (message: any) => {
-        errorMessage = String(message?.error);
+      child.on('message', (message: any) => {
+        // 子行程開始執行使用者程式碼時才計時，不含 Node 的啟動時間
+        if (message?.ready) {
+          if (options.maxExecutionTime > 0 && !timeout && !terminationRequested) {
+            timeout = setTimeout(() => {
+              terminate(new ExecutionTimeoutError(options.maxExecutionTime));
+            }, options.maxExecutionTime);
+          }
+          return;
+        }
+        errorMessage ??= String(message?.error);
       });
-
-      if (options.maxExecutionTime > 0) {
-        var timeout: ReturnType<typeof setTimeout> | null = setTimeout(() => {
-          terminate(new ExecutionTimeoutError(options.maxExecutionTime));
-        }, options.maxExecutionTime);
-      }
 
       child.once('error', (err: Error) => {
         terminate(new ExecutionError(err.message, ExecutionErrorCode.WORKER_ERROR));

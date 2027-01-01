@@ -184,7 +184,7 @@ const ew = new ExecutionWorker(code: string)
 
 ### ExecuteOptions
 一個物件，有以下的鍵值對：
-- `maxExecutionTime`：此程式的最大執行時間，以毫秒計，輸入 0 以下的數字來表示無限制。
+- `maxExecutionTime`：此程式的最大執行時間，以毫秒計，從子行程開始執行程式時起算，不含 Node.js 啟動的時間。輸入 0 以下的數字來表示無限制。
 - `resourceLimits`：可選。是一個物件，有以下的鍵值對：
   - `maxOldGenerationSizeMb`：數字，可選。
   - `maxYoungGenerationSizeMb`：數字，可選。
@@ -208,7 +208,7 @@ permission model 會跟隨 symlink，因此授權路徑內的 symlink 可能讓�
 - `stdout`：[`ExecutionWorker`](#executionworker) 執行後輸出到標準輸出的內容。
 - `stderr`：ExecutionWorker 執行後輸出到標準錯誤的內容。
 - `exitCode`：ExecutionWorker 執行的程式的結束狀態。
-- `executionTime`：ExecutionWorker 執行程式的總運行時間。
+- `executionTime`：ExecutionWorker 執行程式的總運行時間，包含子行程啟動的時間。
 - `outputLimitExceeded`：一個物件，有以下的鍵值對：
   - `stdout`：布林值，表示執行過程中，stdout 輸出超過了上限。
   - `stderr`：布林值，表示執行過程中，stderr 輸出超過了上限。

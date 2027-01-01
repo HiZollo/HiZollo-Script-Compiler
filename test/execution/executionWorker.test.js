@@ -57,6 +57,12 @@ test('executionWorker rejects when execution exceeds the limit', async () => {
 // Sandbox
 // --------------------------------------------------
 
+test('executionWorker: entry internals are not visible to user code', async () => {
+  const result = await execute(`process.stdout.write([typeof send, typeof vm, typeof process.send].join(","));`);
+
+  assert.equal(result.stdout, 'undefined,undefined,undefined');
+});
+
 test('executionWorker: host environment variables are not inherited', async () => {
   process.env.HZS_TEST_SECRET = 'secret';
   try {
