@@ -445,29 +445,7 @@ class Parser {
     this.nowLevel++;
 
     try {
-      // 必須接續左括號表示 If 區塊
-      if (this.nowTokenIs(Tokens.LeftBracket)) {
-        this.buildCode("{");
-        this.movePointerToNext();
-      } else {
-        this.reportError(Errors.MissingLeftBracket, this.nowToken);
-        this.recover(Tokens.If);
-      }
-
-      // 如果是一個敘述就解析
-      // 否則就進行 If 結尾的檢查
-      while (this.isStartOfStatement(this.nowToken)) {
-        this.Statement();
-      }
-
-      // 要用右括號為 If 做結尾
-      if (this.nowTokenIs(Tokens.RightBracket)) {
-        this.buildCode('}');
-        this.movePointerToNext();
-      } else {
-        this.reportError(Errors.MissingRightBracket, this.nowToken);
-        this.recover(Tokens.If);
-      }
+      this.Block();
     } finally {
       // 離開區塊的清理動作
       this.leaveBlock();
@@ -511,28 +489,8 @@ class Parser {
     this.nowLevel++;
 
     try {
-      // 以左括號開始
-      if (this.nowTokenIs(Tokens.LeftBracket)) {
-        this.buildCode('else{');
-        this.movePointerToNext();
-      } else {
-        this.reportError(Errors.MissingLeftBracket, this.nowToken);
-        this.recover(Tokens.Else);
-      }
-
-      // 如果是一個敘述就解析
-      // 否則就進行 Else 結尾的檢查
-      while (this.isStartOfStatement()) {
-        this.Statement();
-      }
-
-      // 要用右括號做結尾
-      if (this.nowTokenIs(Tokens.RightBracket)) {
-        this.buildCode('}');
-        this.movePointerToNext();
-      } else {
-        this.reportError(Errors.MissingRightBracket, this.nowToken);
-      }
+      this.buildCode('else');
+      this.Block();
     } finally {
       // 離開區塊的清理動作
       this.leaveBlock();
@@ -570,38 +528,37 @@ class Parser {
         }
       }
 
-      // 檢查區塊開始
-      if (this.nowTokenIs(Tokens.LeftBracket)) {
-        this.movePointerToNext();
-      } else {
-        this.reportError(Errors.MissingLeftBracket, this.nowToken);
-        this.recover(Tokens.Loop);
-        return;
-      }
-
-      this.buildCode("{");
-
       // 進入迴圈
       this.insideLoop = true;
-      // 如果是一個敘述就解析
-      // 否則就進行 For 結尾的檢查
-      while (this.isStartOfStatement()) {
-        this.Statement();
-      }
-
-      // 以右括號表示區塊結束
-      if (this.nowTokenIs(Tokens.RightBracket)) {
-        this.movePointerToNext();
-      } else {
-        this.reportError(Errors.MissingRightBracket, this.nowToken);
-      }
-
-      this.buildCode("}");
+      this.Block();
     } finally {
       // 退出本層迴圈
       this.insideLoop = prevLoopState;
       // 離開區塊的清理
       this.leaveBlock();
+    }
+  }
+
+  // 解析區塊 ( <Statement>... )；區塊層級由呼叫端管理
+  private Block(): void {
+    if (this.nowTokenIs(Tokens.LeftBracket)) {
+      this.movePointerToNext();
+    } else {
+      this.reportError(Errors.MissingLeftBracket, this.nowToken);
+      this.recover(Tokens.Statement);
+    }
+
+    this.buildCode('{');
+    while (this.isStartOfStatement()) {
+      this.Statement();
+    }
+    this.buildCode('}');
+
+    if (this.nowTokenIs(Tokens.RightBracket)) {
+      this.movePointerToNext();
+    } else {
+      this.reportError(Errors.MissingRightBracket, this.nowToken);
+      this.recover(Tokens.Statement);
     }
   }
 
@@ -823,29 +780,9 @@ class Parser {
         }
       }
 
-      this.buildCode(`const ${declaration.generatedName}=function(${parameters.map(parameter => parameter.generatedName).join(',')}){`)
-
-      // 左括號表示進入函式區域
-      if (!this.nowTokenIs(Tokens.LeftBracket)) {
-        this.reportError(Errors.MissingLeftBracket, this.nowToken);
-        return;
-      }
-      this.movePointerToNext()
-
-      // 解析敘述
-      while (this.isStartOfStatement()) {
-        this.Statement();
-      }
-
-      // 結束函式區域
-      if (!this.nowTokenIs(Tokens.RightBracket)) {
-        this.reportError(Errors.MissingRightBracket, this.nowToken)
-        this.recover(Tokens.FunctionDeclaration)
-        return;
-      }
-
-      this.movePointerToNext();
-      this.buildCode('};');
+      this.buildCode(`const ${declaration.generatedName}=function(${parameters.map(parameter => parameter.generatedName).join(',')})`)
+      this.Block();
+      this.buildCode(';');
 
     } finally {
       this.insideFunction = previousFunctionState;

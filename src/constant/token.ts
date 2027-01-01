@@ -33,9 +33,6 @@ const followTokenSet: Partial<Record<Tokens, Tokens[]>> = {
   [`${Tokens.Include}`]: statementFollow,
   [`${Tokens.Statement}`]: statementFollow,
   [`${Tokens.Declaration}`]: statementFollow,
-  [`${Tokens.If}`]: statementFollow,
-  [`${Tokens.Else}`]: statementFollow,
-  [`${Tokens.Print}`]: statementFollow,
 
   [`${Tokens.IfHead}`]: [Tokens.LeftBracket],
   [`${Tokens.Loop}`]: statementFollow,
@@ -47,7 +44,6 @@ const followTokenSet: Partial<Record<Tokens, Tokens[]>> = {
 
   [`${Tokens.FunctionDeclaration}`]: statementFollow,
   [`${Tokens.FunctionDeclarationParameter}`]: [Tokens.RightBracket, Tokens.LeftBracket],
-  [`${Tokens.ReturnStatement}`]: statementFollow,
 
 };
 

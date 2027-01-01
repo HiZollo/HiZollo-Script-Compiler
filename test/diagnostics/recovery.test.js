@@ -9,6 +9,8 @@ const cases = [
   ['for head missing assign', '[i 1 -> 3] (\n<<< i\n)', [Errors.MissingAssignOperator]],
   ['for head missing arrow still declares variable', '[i = 1 3] (\n<<< i\n)', [Errors.MissingArrow]],
   ['loop missing ] before block', '[i = 1 -> 3 (\n<<< i\n)', [Errors.MissingRightSquareBracket]],
+  ['loop missing ( still parses the body', '[i = 1 -> 3]\n<<< i\n)', [Errors.MissingLeftBracket]],
+  ['function missing ( still parses the body', '$f := (a)\n<<< a\n)\n<<< $f(1)', [Errors.MissingLeftBracket]],
   ['unclosed parenthesis', 'x := (1 +\n<<< x', [Errors.MissingExpression]],
   ['if head missing }', '{ 1 == 1 (\n<<< 1\n)', [Errors.MissingRightCurlyBracket]],
   ['unknown statements in a row', '@ @ @\n<<< 1', [Errors.UnknownStatement]],
