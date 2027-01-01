@@ -71,11 +71,8 @@ class IdentifierTable {
         throw new Error(`Identifier index inconsistency: ${id.name}`);
       }
 
+      // 清空後保留空陣列：V8 的 Map 在大表上反覆 delete / set 同一個 key 會退化成二次方
       bindings.pop();
-
-      if (bindings.length === 0) {
-        this.byName.delete(id.name);
-      }
     }
 
     this.byScope.delete(level);

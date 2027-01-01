@@ -98,10 +98,7 @@ export class FunctionTable {
 
         bindings.splice(index, 1);
       }
-
-      if (bindings.length === 0) {
-        this.byName.delete(name);
-      }
+      // 清空後保留空陣列，理由同 IdentifierTable.leaveScope
     }
 
     this.byScope.delete(level);
