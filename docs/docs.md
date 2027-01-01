@@ -120,6 +120,8 @@ const ew = new ExecutionWorker(code: string)
 ### PathMap
 一個鍵值都為字串的物件，其鍵表示套件之名稱，值為套件程式之路徑或程式碼。有關套件之詳細敘述請看[此](./guide.md#模組)。
 
+路徑形式的模組在編譯時透過 `process.getBuiltinModule('fs')` 讀取。在沒有這個 API 的環境（例如瀏覽器）中只能使用 `code:` 形式：路徑形式的模組會得到 `ModuleLoadFailed` 編譯錯誤，`core` 使用路徑形式則會讓 `compile` 拋出例外。
+
 ### CompileResult
 一個物件，有以下的鍵值對：
 - `errorCount`：編譯錯誤數量。
